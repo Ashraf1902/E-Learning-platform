@@ -2,59 +2,71 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\QuizController;
 use App\Models\QuizAttempt;
-use App\Support\AnswerChecker;
 use Illuminate\Console\Command;
 
 class RegradeAttempts extends Command
 {
     protected $signature = 'quizzes:regrade';
 
-    protected $description = 'Recompute all quiz attempt scores with AnswerChecker and canonicalize stored answers';
+    protected $description = 'Recompute completed quiz attempt scores with AnswerChecker and refresh their answer snapshots';
 
     public function handle(): int
     {
-        $attempts = QuizAttempt::with('quiz.questions')->get();
+        // Drafts are deliberately skipped: an in-progress attempt must never be
+        // graded (or marked passed) before the student submits it.
+        $attempts = QuizAttempt::with('quiz.questions')
+            ->whereNotNull('completed_at')
+            ->get();
+
         $regraded = 0;
 
         foreach ($attempts as $attempt) {
-            if (!$attempt->quiz || $attempt->quiz->questions->isEmpty()) {
+            $quiz = $attempt->quiz;
+
+            if (! $quiz || $quiz->questions->isEmpty()) {
                 continue;
             }
 
-            $score   = 0;
-            $total   = 0;
             $answers = $attempt->answers ?? [];
 
-            foreach ($attempt->quiz->questions as $question) {
-                $total += $question->points;
-                $given  = $answers[$question->id] ?? null;
+            [$autoScore, $total, $needsGrading, $snapshot] = QuizController::gradeAnswers($quiz, $answers);
 
-                if (AnswerChecker::isCorrect($given, $question)) {
-                    $score += $question->points;
+            // Keep whatever the teacher already awarded on manual questions.
+            $manualScores = $attempt->manual_scores ?? [];
+            $score        = $autoScore + array_sum($manualScores);
+
+            foreach ($manualScores as $questionId => $points) {
+                if (isset($snapshot[$questionId])) {
+                    $snapshot[$questionId]['awarded']    = (int) $points;
+                    $snapshot[$questionId]['is_correct'] = (int) $points >= ($snapshot[$questionId]['points'] ?? 0);
                 }
-
-                $answers[$question->id] = AnswerChecker::canonical($given, $question) ?? $given;
             }
 
+            $pending    = $needsGrading && ! $attempt->graded_at;
             $percentage = $total > 0 ? round(($score / $total) * 100) : 0;
-            $passed     = $percentage >= $attempt->quiz->pass_score;
+            $passed     = ! $pending && $percentage >= $quiz->pass_score;
 
             if ($attempt->score !== $score
                 || $attempt->total_points !== $total
                 || $attempt->passed !== $passed
-                || $answers !== $attempt->answers) {
+                || $attempt->needs_grading !== $pending
+                || $answers !== $attempt->answers
+                || $snapshot !== $attempt->answer_snapshot) {
                 $attempt->update([
-                    'answers'      => $answers,
-                    'score'        => $score,
-                    'total_points' => $total,
-                    'passed'       => $passed,
+                    'answers'         => $answers,
+                    'answer_snapshot' => $snapshot,
+                    'score'           => $score,
+                    'total_points'    => $total,
+                    'passed'          => $passed,
+                    'needs_grading'   => $pending,
                 ]);
                 $regraded++;
             }
         }
 
-        $this->info("Regraded {$regraded} of {$attempts->count()} attempts.");
+        $this->info("Regraded {$regraded} of {$attempts->count()} completed attempts.");
 
         return self::SUCCESS;
     }

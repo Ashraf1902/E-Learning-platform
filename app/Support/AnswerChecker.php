@@ -69,12 +69,13 @@ class AnswerChecker
     public static function isCorrect(mixed $given, Question $question): bool
     {
         return match ($question->type) {
-            'mcq'         => self::mcq($given, $question),
-            'true_false'  => self::trueFalse($given, $question),
-            'fill_blank'  => self::fillBlank($given, $question),
-            'matching'    => self::matching($given, $question),
-            'ordering'    => self::ordering($given, $question),
-            default       => false, // essay — graded manually
+            'mcq', 'image_mcq' => self::mcq($given, $question),
+            'mcq_justify'      => self::mcq($question->choiceFrom($given), $question),
+            'true_false'       => self::trueFalse($given, $question),
+            'fill_blank'       => self::fillBlank($given, $question),
+            'matching'         => self::matching($given, $question),
+            'ordering'         => self::ordering($given, $question),
+            default            => false, // essay / image_written — graded manually
         };
     }
 
@@ -89,7 +90,11 @@ class AnswerChecker
         }
 
         return match ($question->type) {
-            'mcq'         => self::canonical($given, $question) ?? (is_string($given) ? trim($given) : $given),
+            'mcq', 'image_mcq' => self::canonical($given, $question) ?? (is_string($given) ? trim($given) : $given),
+            'mcq_justify'      => [
+                'choice'        => self::canonical($question->choiceFrom($given), $question),
+                'justification' => trim((string) ($question->justificationFrom($given) ?? '')),
+            ],
             'true_false'  => self::toBool($given) === null ? null : (self::toBool($given) ? 'true' : 'false'),
             'fill_blank'  => is_string($given) ? trim($given) : $given,
             'matching'    => is_array($given) ? array_map(fn ($v) => trim((string) $v), $given) : null,

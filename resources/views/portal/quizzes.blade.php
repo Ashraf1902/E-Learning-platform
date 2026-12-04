@@ -8,15 +8,24 @@
 <div class="lecture-grid">
     @foreach($quizzes as $quiz)
     @php
-        $attempt = $student->quizAttempts->where('quiz_id', $quiz->id)->first();
-        $taken   = $attempt !== null;
-        $pct     = $taken && $attempt->total_points > 0 ? round(($attempt->score / $attempt->total_points) * 100) : 0;
-        $state   = $pct >= 70 ? 'is-pass' : ($pct >= 50 ? '' : 'is-fail');
+        $quizAttempts = $student->completedAttempts->where('quiz_id', $quiz->id);
+        $attempt      = $quizAttempts->sortByDesc('completed_at')->first();
+        $best         = $quizAttempts->sortByDesc('percentage')->first();
+        $used         = $quizAttempts->count();
+        $grant        = $student->quizGrants->firstWhere('quiz_id', $quiz->id);
+        $allowed      = 1 + (int) ($grant->extra_attempts ?? 0);
+        $remaining    = max(0, $allowed - $used);
+        $draft        = $drafts[$quiz->id] ?? null;
+        $taken        = $attempt !== null;
+        $pct          = $attempt?->percentage ?? 0;
+        $state        = $pct >= 70 ? 'is-pass' : ($pct >= 50 ? '' : 'is-fail');
     @endphp
     <div class="lecture-card">
         <div class="lecture-card-top">
             <div class="lecture-card-icon"><x-icon name="clipboard" /></div>
-            @if($taken)
+            @if($draft)
+                <span class="badge badge-blue"><x-icon name="clock" /> {{ $isAr ? 'قيد الحل' : 'In progress' }}</span>
+            @elseif($taken)
                 <span class="badge {{ $attempt->passed ? 'badge-green' : 'badge-red' }}">
                     {{ $attempt->passed ? __('app.passed') : __('app.failed') }}
                 </span>
@@ -25,9 +34,18 @@
             @endif
         </div>
         <div class="lecture-card-title">{{ $quiz->title }}</div>
-        <div class="lecture-card-meta">
+        <div class="lecture-card-meta" style="flex-wrap:wrap;gap:6px">
             <span class="badge badge-blue">{{ $quiz->questions_count }} {{ __('app.questions') }}</span>
             <span>{{ __('app.pass_score') }} {{ $quiz->pass_score }}%</span>
+            @if($quiz->isTimed())
+            <span class="badge badge-yellow"><x-icon name="clock" /> {{ $quiz->duration_minutes }} {{ $isAr ? 'د' : 'min' }}</span>
+            @endif
+            <span class="badge {{ $remaining > 0 ? 'badge-green' : 'badge-red' }}">
+                {{ $isAr ? 'المحاولات' : 'Attempts' }}: {{ $used }}/{{ $allowed }}
+            </span>
+            @if($grant)
+            <span class="badge badge-gold">{{ $isAr ? 'فرصة إضافية' : 'Extra chance' }}</span>
+            @endif
         </div>
         <div class="cell-sub" style="margin:0">{{ $quiz->lecture->title ?? '—' }}</div>
 
@@ -38,13 +56,25 @@
             </div>
             <span class="score-text {{ $state === 'is-pass' ? 'is-pass' : ($state === 'is-fail' ? 'is-fail' : 'is-mid') }}">{{ $pct }}%</span>
         </div>
+        <div class="cell-sub" style="margin:0;font-size:0.76rem">
+            {{ $isAr ? 'أفضل نتيجة' : 'Best' }}: {{ $best?->score }}/{{ $best?->total_points }}
+            · {{ $isAr ? 'آخر محاولة' : 'Latest' }}: {{ $attempt->completed_at?->format('d M Y') }}
+        </div>
         @endif
 
-        <div class="lecture-card-foot">
+        <div class="lecture-card-foot" style="flex-wrap:wrap;gap:8px">
+            @if($draft)
+                <a href="{{ route('portal.quizzes.take', $quiz) }}" class="btn btn-primary btn-sm"><x-icon name="play" /> {{ $isAr ? 'استكمال الاختبار' : 'Resume quiz' }}</a>
+            @elseif($remaining > 0)
+                <a href="{{ route('portal.quizzes.take', $quiz) }}" class="btn {{ $taken ? 'btn-ghost' : 'btn-primary' }} btn-sm">
+                    <x-icon name="play" /> {{ $taken ? ($isAr ? 'محاولة أخرى' : 'Try again') : __('app.take_quiz') }}
+                </a>
+            @endif
             @if($taken)
                 <a href="{{ route('portal.results.review', $attempt->id) }}" class="btn btn-ghost btn-sm"><x-icon name="search" /> {{ __('app.review') }}</a>
-            @else
-                <a href="{{ route('portal.quizzes.take', $quiz) }}" class="btn btn-primary btn-sm"><x-icon name="play" /> {{ __('app.take_quiz') }}</a>
+            @endif
+            @if(!$draft && $remaining === 0)
+                <span class="badge badge-red">{{ $isAr ? 'لا توجد محاولات متبقية' : 'No attempts left' }}</span>
             @endif
         </div>
     </div>

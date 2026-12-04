@@ -21,6 +21,11 @@ class Student extends Model
         };
     }
 
+    public function user()
+    {
+        return $this->hasOne(User::class);
+    }
+
     public function lectures()
     {
         return $this->belongsToMany(Lecture::class, 'lecture_student')
@@ -31,6 +36,21 @@ class Student extends Model
     public function quizAttempts()
     {
         return $this->hasMany(QuizAttempt::class);
+    }
+
+    public function completedAttempts()
+    {
+        return $this->hasMany(QuizAttempt::class)->whereNotNull('completed_at');
+    }
+
+    public function quizGrants()
+    {
+        return $this->hasMany(QuizExtraAttempt::class);
+    }
+
+    public function activities()
+    {
+        return $this->hasMany(StudentActivity::class)->latest();
     }
 
     public function subscriptions()
@@ -46,6 +66,37 @@ class Student extends Model
     public function accessCodeUsages()
     {
         return $this->hasMany(AccessCodeUsage::class);
+    }
+
+    public function attemptsUsedFor(Quiz $quiz): int
+    {
+        return $this->completedAttempts()->where('quiz_id', $quiz->id)->count();
+    }
+
+    public function extraAttemptsFor(Quiz $quiz): int
+    {
+        return (int) $this->quizGrants()
+            ->where('quiz_id', $quiz->id)
+            ->value('extra_attempts');
+    }
+
+    public function allowedAttemptsFor(Quiz $quiz): int
+    {
+        return 1 + $this->extraAttemptsFor($quiz);
+    }
+
+    public function attemptsRemainingFor(Quiz $quiz): int
+    {
+        return max(0, $this->allowedAttemptsFor($quiz) - $this->attemptsUsedFor($quiz));
+    }
+
+    public function latestAttemptFor(Quiz $quiz): ?QuizAttempt
+    {
+        return $this->completedAttempts()
+            ->where('quiz_id', $quiz->id)
+            ->latest('completed_at')
+            ->latest('id')
+            ->first();
     }
 
     /**

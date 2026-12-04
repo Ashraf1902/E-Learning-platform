@@ -68,6 +68,11 @@ return [
     'submit_quiz'     => 'إرسال الاختبار',
     'not_taken'       => 'لم يؤخذ',
     'review'          => 'مراجعة',
+    'duration_minutes' => 'مدة الاختبار (دقيقة)',
+    'all_submissions' => 'كل إجابات الطلاب',
+    'extra_attempts'  => 'فرص إضافية',
+    'attempt_number'  => 'رقم المحاولة',
+    'last_active'     => 'آخر نشاط',
 
     // Results
     'passed'          => 'ناجح',

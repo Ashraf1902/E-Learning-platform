@@ -6,6 +6,7 @@ use App\Models\Student;
 use App\Models\SubscriptionPlan;
 use App\Models\Subscription;
 use App\Models\Payment;
+use App\Models\StudentActivity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -71,6 +72,14 @@ class SubscriptionController extends Controller
             return redirect()->route('portal.subscription')
                 ->with('info', 'لديك طلب دفع قيد المراجعة بالفعل. سيتم تفعيل اشتراكك بعد مراجعة الإدارة.');
         }
+
+        StudentActivity::record(
+            $student,
+            'payment',
+            'أرسل طلب دفع لخطة: ' . $plan->name,
+            ['plan_id' => $plan->id, 'amount' => $plan->price, 'method' => $data['method']],
+            auth()->user()
+        );
 
         return redirect()->route('portal.subscription')
             ->with('success', 'تم إرسال طلب الدفع بنجاح! سيتم تفعيل اشتراكك بعد مراجعة الإدارة خلال 24 ساعة.');

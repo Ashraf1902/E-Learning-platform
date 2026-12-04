@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
 use App\Models\AccessCode;
+use App\Models\StudentActivity;
 use Illuminate\Http\Request;
 
 class AccessCodeController extends Controller
@@ -48,6 +49,14 @@ class AccessCodeController extends Controller
         $code->grantTo($student);
 
         $lectureTitles = $code->lectures->pluck('title')->implode('، ');
+
+        StudentActivity::record(
+            $student,
+            'code_redeem',
+            'استخدم كود فتح: ' . $code->code,
+            ['access_code_id' => $code->id, 'lectures' => $code->lectures->pluck('id')->all()],
+            auth()->user()
+        );
 
         return redirect()->route('portal.codes')
             ->with('success', "تم! فُتحت لك المحاضرات: {$lectureTitles}");

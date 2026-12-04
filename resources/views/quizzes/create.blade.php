@@ -7,7 +7,7 @@
     <a href="{{ route('quizzes.index') }}" class="btn btn-ghost">← {{ __('app.back') }}</a>
 </div>
 
-<form method="POST" action="{{ route('quizzes.store') }}">
+<form method="POST" action="{{ route('quizzes.store') }}" enctype="multipart/form-data">
     @csrf
     <div class="card" style="max-width:860px;margin-bottom:20px">
         <div class="card-title" style="margin-bottom:18px">{{ app()->getLocale() === 'ar' ? 'تفاصيل الاختبار' : 'Quiz Details' }}</div>
@@ -41,6 +41,15 @@
                     <option value="published" {{ old('status') === 'published' ? 'selected' : '' }}>{{ __('app.published') }}</option>
                 </select>
             </div>
+        </div>
+        <div class="grid-2">
+            <div class="form-group">
+                <label>{{ __('app.duration_minutes') }}</label>
+                <input type="number" name="duration_minutes" value="{{ old('duration_minutes') }}" min="1" max="600" placeholder="{{ app()->getLocale() === 'ar' ? 'اتركه فارغاً لاختبار بدون وقت' : 'Leave empty for no time limit' }}">
+                <div class="form-hint">{{ app()->getLocale() === 'ar' ? 'عند انتهاء الوقت يتم تسليم الإجابات تلقائياً.' : 'Answers are submitted automatically when time runs out.' }}</div>
+                @error('duration_minutes') <div class="error-msg">{{ $message }}</div> @enderror
+            </div>
+            <div></div>
         </div>
         <div class="form-group">
             <label>{{ __('app.description') }}</label>

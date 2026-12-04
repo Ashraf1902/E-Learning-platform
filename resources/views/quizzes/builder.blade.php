@@ -5,10 +5,10 @@
             $list    = $q->option_list ?? [];
             $correct = null;
 
-            if ($q->type === 'mcq') {
+            if (in_array($q->type, \App\Models\Question::CHOICE_TYPES, true)) {
                 $canonical = \App\Support\AnswerChecker::canonical($q->correct_answer, $q);
                 $idx       = $canonical === null ? 0 : (ord($canonical) - 97);
-                $correct   = max(0, min($idx, count($list) - 1));
+                $correct   = max(0, min($idx, max(0, count($list) - 1)));
             } elseif ($q->type === 'true_false') {
                 $correct = $q->correct_answer ?: 'true';
             } elseif ($q->type === 'fill_blank') {
@@ -16,29 +16,40 @@
             }
 
             return [
-                'id'       => $q->id,
-                'type'     => $q->type,
-                'text'     => $q->question_text,
-                'points'   => $q->points,
-                'options'  => $q->type === 'mcq' ? array_values($list) : [],
-                'correct'  => $correct,
-                'accepted' => $q->data['accepted'] ?? [],
-                'pairs'    => $q->pairs(),
-                'items'    => $q->items(),
+                'id'        => $q->id,
+                'type'      => $q->type,
+                'text'      => $q->question_text,
+                'points'    => $q->points,
+                'options'   => in_array($q->type, \App\Models\Question::CHOICE_TYPES, true) ? array_values($list) : [],
+                'correct'   => $correct,
+                'accepted'  => $q->data['accepted'] ?? [],
+                'pairs'     => $q->pairs(),
+                'items'     => $q->items(),
+                'image_url' => $q->image_url,
             ];
         }
 
-        // Restored old() input after a validation error
+        // Restored old() input after a validation error. Files cannot be
+        // restored, but the existing photo of an edited question can be.
+        $existingImage = ! empty($q['id'])
+            ? \App\Models\Question::whereKey($q['id'])->value('image_path')
+            : null;
+
         return [
-            'id'       => null,
-            'type'     => $q['type'] ?? 'mcq',
-            'text'     => $q['text'] ?? '',
-            'points'   => $q['points'] ?? 1,
-            'options'  => array_values($q['options'] ?? []),
-            'correct'  => $q['type'] === 'mcq' ? (int) ($q['correct'] ?? 0) : ($q['correct'] ?? null),
-            'accepted' => array_values($q['accepted'] ?? []),
-            'pairs'    => array_values($q['pairs'] ?? []),
-            'items'    => array_values($q['items'] ?? []),
+            'id'        => $q['id'] ?? null,
+            'type'      => $q['type'] ?? 'mcq',
+            'text'      => $q['text'] ?? '',
+            'points'    => $q['points'] ?? 1,
+            'options'   => array_values($q['options'] ?? []),
+            'correct'   => in_array($q['type'] ?? 'mcq', \App\Models\Question::CHOICE_TYPES, true)
+                ? (int) ($q['correct'] ?? 0)
+                : ($q['correct'] ?? null),
+            'accepted'  => array_values($q['accepted'] ?? []),
+            'pairs'     => array_values($q['pairs'] ?? []),
+            'items'     => array_values($q['items'] ?? []),
+            'image_url' => $existingImage
+                ? route('files.quiz-image', ['path' => \Illuminate\Support\Str::after($existingImage, 'quiz-images/')])
+                : null,
         ];
     })->values();
 @endphp
@@ -54,19 +65,22 @@
 const isAr = {{ app()->getLocale() === 'ar' ? 'true' : 'false' }};
 const TYPE_LABELS = @json(\App\Models\Question::TYPES);
 const OPTION_LABELS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
+const CHOICE_TYPES = @json(\App\Models\Question::CHOICE_TYPES);
 const ICON_X = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="vertical-align:-.125em"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 let qs = @json($initialQuestions);
 if (qs.length === 0) qs.push(freshQuestion('mcq'));
 
+function isChoice(type) { return CHOICE_TYPES.includes(type); }
+
 function freshQuestion(type) {
-    const q = { id: null, type: type, text: '', points: 1, options: [], correct: null, accepted: [], pairs: [], items: [] };
+    const q = { id: null, type: type, text: '', points: 1, options: [], correct: null, accepted: [], pairs: [], items: [], image_url: null };
     applyTypeDefaults(q);
     return q;
 }
 
 function applyTypeDefaults(q) {
-    if (q.type === 'mcq' && q.options.length < 2) { q.options = ['', '']; q.correct = 0; }
-    if (q.type === 'mcq' && q.correct === null) q.correct = 0;
+    if (isChoice(q.type) && q.options.length < 2) { q.options = ['', '']; q.correct = 0; }
+    if (isChoice(q.type) && q.correct === null) q.correct = 0;
     if (q.type === 'true_false' && !q.correct) q.correct = 'true';
     if (q.type === 'fill_blank' && q.correct === null) q.correct = '';
     if (q.type === 'matching' && q.pairs.length < 2) q.pairs = [{left:'',right:''},{left:'',right:''}];
@@ -95,7 +109,7 @@ function questionHtml(q, i) {
                        title="${isAr ? 'النقاط' : 'Points'}"
                        style="width:72px;padding:6px 8px;font-size:0.82rem;text-align:center">
                 <button type="button" data-action="remove-question" data-i="${i}"
-                        style="background:none;border:none;color:var(--red);cursor:pointer;font-size:0.85rem">\</button>
+                        style="background:none;border:none;color:var(--red);cursor:pointer;font-size:0.85rem">${ICON_X}</button>
             </div>
         </div>
         <div class="form-group">
@@ -109,6 +123,9 @@ function questionHtml(q, i) {
 function bodyHtml(q, i) {
     switch (q.type) {
         case 'mcq': return mcqHtml(q, i);
+        case 'mcq_justify': return mcqHtml(q, i) + justifyHint();
+        case 'image_mcq': return imageHtml(q, i) + mcqHtml(q, i);
+        case 'image_written': return imageHtml(q, i) + essayHtml();
         case 'true_false': return tfHtml(q, i);
         case 'fill_blank': return fillBlankHtml(q, i);
         case 'essay': return essayHtml();
@@ -116,6 +133,23 @@ function bodyHtml(q, i) {
         case 'ordering': return orderingHtml(q, i);
     }
     return '';
+}
+
+function imageHtml(q, i) {
+    return `
+        <div class="form-group q-image-field">
+            <label>${isAr ? 'صورة السؤال' : 'Question Photo'} *</label>
+            <input type="file" name="questions[${i}][image]" data-field="image" data-i="${i}"
+                   accept="image/jpeg,image/png,image/webp" style="padding:8px">
+            ${q.image_url ? `<div style="margin-top:8px"><img src="${escapeHtml(q.image_url)}" alt="" style="max-width:220px;max-height:180px;border-radius:10px;border:1px solid var(--border)"></div>` : ''}
+            <div class="form-hint">${isAr ? 'ارفع صورة واضحة للسؤال (JPG أو PNG أو WEBP، بحد أقصى 4 ميجابايت).' : 'Upload a clear photo (JPG, PNG or WEBP, max 4 MB).'}</div>
+        </div>`;
+}
+
+function justifyHint() {
+    return `<div class="alert alert-info" style="margin-bottom:0">
+        ${isAr ? 'سيكتب الطالب سبب اختياره في مساحة مخصصة، وتظهر الإجابة والتبرير للمعلم في المراجعة.' : 'The student writes a justification for their choice; both the choice and reasoning appear in review.'}
+    </div>`;
 }
 
 function mcqHtml(q, i) {
@@ -127,7 +161,7 @@ function mcqHtml(q, i) {
             <input type="text" name="questions[${i}][options][${j}]" data-field="opt" data-i="${i}" data-j="${j}" value="${escapeHtml(opt)}"
                    placeholder="${isAr ? 'الخيار ' + (j + 1) : 'Option ' + (j + 1)}" style="flex:1">
             ${q.options.length > 2 ? `<button type="button" data-action="remove-option" data-i="${i}" data-j="${j}"
-                   style="background:none;border:none;color:var(--red);cursor:pointer">\</button>` : ''}
+                   style="background:none;border:none;color:var(--red);cursor:pointer">${ICON_X}</button>` : ''}
         </div>`).join('');
 
     return `
@@ -153,7 +187,7 @@ function fillBlankHtml(q, i) {
             <input type="text" name="questions[${i}][accepted][${j}]" data-field="acc" data-i="${i}" data-j="${j}" value="${escapeHtml(a)}"
                    placeholder="${isAr ? 'إجابة مقبولة أخرى' : 'Another accepted answer'}" style="flex:1">
             <button type="button" data-action="remove-acc" data-i="${i}" data-j="${j}"
-                    style="background:none;border:none;color:var(--red);cursor:pointer">\</button>
+                    style="background:none;border:none;color:var(--red);cursor:pointer">${ICON_X}</button>
         </div>`).join('');
 
     return `
@@ -183,7 +217,7 @@ function matchingHtml(q, i) {
             <input type="text" name="questions[${i}][pairs][${j}][right]" data-field="pair-right" data-i="${i}" data-j="${j}" value="${escapeHtml(p.right)}"
                    placeholder="${isAr ? 'المقابل' : 'Match'}" style="flex:1">
             ${q.pairs.length > 2 ? `<button type="button" data-action="remove-pair" data-i="${i}" data-j="${j}"
-                   style="background:none;border:none;color:var(--red);cursor:pointer">\</button>` : ''}
+                   style="background:none;border:none;color:var(--red);cursor:pointer">${ICON_X}</button>` : ''}
         </div>`).join('');
 
     return `
@@ -199,7 +233,7 @@ function orderingHtml(q, i) {
             <input type="text" name="questions[${i}][items][${j}]" data-field="item" data-i="${i}" data-j="${j}" value="${escapeHtml(item)}"
                    placeholder="${isAr ? 'العنصر رقم ' + (j + 1) : 'Item ' + (j + 1)}" style="flex:1">
             ${q.items.length > 2 ? `<button type="button" data-action="remove-item" data-i="${i}" data-j="${j}"
-                   style="background:none;border:none;color:var(--red);cursor:pointer">\</button>` : ''}
+                   style="background:none;border:none;color:var(--red);cursor:pointer">${ICON_X}</button>` : ''}
         </div>`).join('');
 
     return `
@@ -268,6 +302,18 @@ container.addEventListener('change', function (e) {
         q.correct = parseInt(t.value);
     } else if (t.dataset.field === 'tf') {
         q.correct = t.value;
+    } else if (t.dataset.field === 'image' && t.files && t.files[0]) {
+        const wrap = t.closest('.q-image-field');
+        let img = wrap ? wrap.querySelector('img') : null;
+        const url = URL.createObjectURL(t.files[0]);
+
+        if (!img && wrap) {
+            img = document.createElement('img');
+            img.alt = '';
+            img.style.cssText = 'max-width:220px;max-height:180px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block';
+            wrap.appendChild(img);
+        }
+        if (img) img.src = url;
     }
 });
 

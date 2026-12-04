@@ -46,10 +46,13 @@ Route::middleware(['auth', 'admin', LogAdminActivity::class])->group(function ()
     Route::get('/quizzes/{quiz}/take',                          [QuizController::class, 'take'])->name('quizzes.take');
     Route::post('/quizzes/{quiz}/submit',                       [QuizController::class, 'submit'])->name('quizzes.submit');
     Route::get('/quizzes/{quiz}/results',                       [QuizController::class, 'results'])->name('quizzes.results');
+    Route::get('/quizzes/{quiz}/submissions',                   [QuizController::class, 'submissions'])->name('quizzes.submissions');
     Route::patch('/quizzes/{quiz}/attempts/{attempt}/grade',    [QuizController::class, 'gradeAttempt'])->name('quizzes.attempts.grade');
     Route::get('/leaderboard',                                  [LeaderboardController::class, 'index'])->name('leaderboard.index');
     Route::get('/leaderboard/{lecture}',                        [LeaderboardController::class, 'show'])->name('leaderboard.show');
     Route::delete('/students/{student}/attempts/{quiz}/reset',  [StudentController::class, 'resetAttempt'])->name('students.attempts.reset');
+    Route::post('/students/{student}/quizzes/{quiz}/extra-attempt',   [StudentController::class, 'grantExtraAttempt'])->name('students.quizzes.grant');
+    Route::delete('/students/{student}/quizzes/{quiz}/extra-attempt', [StudentController::class, 'revokeExtraAttempt'])->name('students.quizzes.revoke');
     Route::delete('/lecture-materials/{material}',              [LectureController::class, 'destroyMaterial'])->name('lectures.materials.destroy');
 
     // Payments & subscription plans (admin)
@@ -100,6 +103,7 @@ Route::middleware(['auth', 'student'])->prefix('portal')->name('portal.')->group
         Route::get('/lectures/{lecture}',                [StudentPortalController::class, 'showLecture'])->name('lectures.show');
         Route::get('/quizzes',                           [StudentPortalController::class, 'quizzes'])->name('quizzes');
         Route::get('/quizzes/{quiz}/take',               [StudentPortalController::class, 'takeQuiz'])->name('quizzes.take');
+        Route::post('/quizzes/{quiz}/autosave',          [StudentPortalController::class, 'autosave'])->name('quizzes.autosave');
         Route::post('/quizzes/{quiz}/submit',            [StudentPortalController::class, 'submitQuiz'])->name('quizzes.submit');
         Route::get('/quizzes/{quiz}/results/{attempt}',  [StudentPortalController::class, 'results'])->name('quizzes.results');
         Route::get('/results',                           [StudentPortalController::class, 'myResults'])->name('results');
@@ -126,6 +130,26 @@ Route::middleware('auth')->group(function () {
 // ── Self-hosted lecture video: streamed for uploads, redirected for direct links ──
 Route::get('/lectures/{lecture}/video', [LectureController::class, 'streamVideo'])
     ->middleware('auth')->name('lectures.video');
+
+// ── Serve uploaded quiz photos (fallback when storage symlink unavailable) ──
+Route::get('/files/quiz-images/{path}', function (string $path) {
+    $base = storage_path('app/public/quiz-images');
+    $fullPath = realpath($base . DIRECTORY_SEPARATOR . $path);
+
+    if (! $fullPath || ! str_starts_with($fullPath, realpath($base) ?: $base) || ! is_file($fullPath)) {
+        abort(404);
+    }
+
+    if (!auth()->check()) {
+        abort(403);
+    }
+
+    return response()->file($fullPath, [
+        'Content-Type'        => mime_content_type($fullPath) ?: 'application/octet-stream',
+        'Content-Disposition' => 'inline; filename="' . basename($fullPath) . '"',
+        'Cache-Control'       => 'private, max-age=86400',
+    ]);
+})->middleware(['auth'])->where('path', '.*')->name('files.quiz-image');
 
 // ── Serve lecture material files directly (fallback when storage symlink unavailable) ──
 Route::get('/files/materials/{path}', function (string $path) {
